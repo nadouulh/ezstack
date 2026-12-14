@@ -1,0 +1,14 @@
+services:
+  api:
+    build: ./api
+    image: ezstack-api:dev
+
+  console:
+    build: ./front
+    image: ezstack-console:dev
+    environment:
+      API_URL: http://api:8080
+    ports:
+      - "8000:8080"
+    depends_on:
+      - api

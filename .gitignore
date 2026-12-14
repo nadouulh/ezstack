@@ -1,0 +1,7 @@
+# Build Maven
+target/
+
+# IDE
+.idea/
+.vscode/
+*.iml
