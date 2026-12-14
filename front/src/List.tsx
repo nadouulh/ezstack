@@ -11,7 +11,8 @@ function List({ machines }: ListProps) {
       <ul>
         {machines.map((machine, index) => (
           <li key={index}>
-            {machine.name} - {machine.image} ({machine.maxMemory} MB / {machine.maxStorage} MB)
+            {machine.name} - {machine.image} ({machine.maxMemory} MB /{" "}
+            {machine.maxStorage} MB)
           </li>
         ))}
       </ul>
