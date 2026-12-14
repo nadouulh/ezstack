@@ -1,0 +1,82 @@
+# ezstack — dev environment helpers.
+# Every target uses the project kubeconfig (.kube/dev.yaml), never ~/.kube/config.
+
+CLUSTER    ?= ezstack
+AGENTS     ?= 2
+# Pinned k3s: KubeVirt 1.10 targets Kubernetes 1.36 (k3d's default k3s is too old)
+K3S_IMAGE  ?= rancher/k3s:v1.36.7-k3s1
+TAG        ?= dev
+API_IMAGE  ?= ezstack/api:$(TAG)
+FRONT_IMAGE?= ezstack/front:$(TAG)
+
+KUBECONFIG_FILE := $(CURDIR)/.kube/dev.yaml
+export KUBECONFIG := $(KUBECONFIG_FILE)
+
+PNPM := corepack pnpm
+
+.DEFAULT_GOAL := help
+.PHONY: help cluster-up cluster-down cluster-reset kubeconfig status \
+        dev-api dev-front images images-import test lint
+
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
+	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+
+# ---------------------------------------------------------------- cluster
+
+cluster-up: ## Create the bare k3d dev cluster (no-op if it exists)
+	@if k3d cluster list $(CLUSTER) >/dev/null 2>&1; then \
+	  echo "Cluster '$(CLUSTER)' already exists"; \
+	else \
+	  k3d cluster create $(CLUSTER) \
+	    --agents $(AGENTS) \
+	    --image $(K3S_IMAGE) \
+	    --k3s-arg "--disable=traefik@server:*" \
+	    --k3s-arg "--disable=servicelb@server:*" \
+	    --k3s-arg "--disable=local-storage@server:*" \
+	    --kubeconfig-update-default=false \
+	    --kubeconfig-switch-context=false \
+	    --wait; \
+	fi
+	@$(MAKE) --no-print-directory kubeconfig
+
+kubeconfig: ## Write the cluster kubeconfig to .kube/dev.yaml
+	@mkdir -p $(dir $(KUBECONFIG_FILE))
+	@k3d kubeconfig get $(CLUSTER) > $(KUBECONFIG_FILE)
+	@chmod 600 $(KUBECONFIG_FILE)
+	@echo "Kubeconfig written to $(KUBECONFIG_FILE)"
+
+cluster-down: ## Delete the k3d dev cluster
+	k3d cluster delete $(CLUSTER)
+	@rm -f $(KUBECONFIG_FILE)
+
+cluster-reset: cluster-down cluster-up ## Recreate a fresh bare cluster
+
+status: ## Show nodes and pods of the dev cluster
+	@kubectl get nodes -o wide
+	@echo
+	@kubectl get pods -A
+
+# ---------------------------------------------------------------- dev loop
+
+dev-api: ## Run the API with live reload (Quarkus dev mode, port 8080)
+	cd api && mvn quarkus:dev
+
+dev-front: ## Run the console with Vite (port 5173, /api proxied to 8080)
+	cd front && $(PNPM) install && $(PNPM) dev
+
+test: ## Run API tests
+	cd api && mvn test
+
+lint: ## Lint the console
+	cd front && $(PNPM) lint
+
+# ---------------------------------------------------------------- images
+
+images: ## Build API and console container images
+	cd api && mvn -q package -DskipTests
+	docker build -f api/src/main/docker/Dockerfile.jvm -t $(API_IMAGE) api
+	docker build -t $(FRONT_IMAGE) front
+
+images-import: images ## Build images and load them into the k3d cluster
+	k3d image import $(API_IMAGE) $(FRONT_IMAGE) -c $(CLUSTER)
