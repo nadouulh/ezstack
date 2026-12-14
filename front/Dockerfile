@@ -1,5 +1,7 @@
 # ---------------- Step 1 ----------------
-FROM node:24-alpine AS build
+# Runs on the builder's own architecture: the output is static files, identical for
+# amd64 and arm64, so only the nginx stage below changes per platform (no emulation needed).
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./

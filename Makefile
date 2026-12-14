@@ -16,7 +16,8 @@ PNPM := corepack pnpm
 
 .DEFAULT_GOAL := help
 .PHONY: help cluster-up cluster-down cluster-reset kubeconfig status \
-        dev-api dev-front images images-import test lint
+        dev-api dev-front images images-import test lint fmt-api check-api \
+        fmt-front check-front
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -68,14 +69,28 @@ dev-front: ## Run the console with Vite (port 5173, /api proxied to 8080)
 test: ## Run API tests
 	cd api && mvn test
 
+fmt-api: ## Format the API code (google-java-format, AOSP style)
+	cd api && mvn -q spotless:apply
+
+check-api: ## Run the API CI checks locally: format, lint, tests, Dockerfile
+	cd api && mvn verify
+	docker run --rm -i hadolint/hadolint < api/Dockerfile
+
 lint: ## Lint the console
 	cd front && $(PNPM) lint
+
+fmt-front: ## Format the console code (Prettier)
+	cd front && $(PNPM) format
+
+check-front: ## Run the console CI checks locally: format, lint, typecheck, tests, Dockerfile
+	cd front && $(PNPM) install --frozen-lockfile && $(PNPM) format:check && \
+	  $(PNPM) lint && $(PNPM) typecheck && $(PNPM) test
+	docker run --rm -i hadolint/hadolint < front/Dockerfile
 
 # ---------------------------------------------------------------- images
 
 images: ## Build API and console container images
-	cd api && mvn -q package -DskipTests
-	docker build -f api/src/main/docker/Dockerfile.jvm -t $(API_IMAGE) api
+	docker build -t $(API_IMAGE) api
 	docker build -t $(FRONT_IMAGE) front
 
 images-import: images ## Build images and load them into the k3d cluster

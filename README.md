@@ -68,8 +68,10 @@ production.
 ### Tests and checks
 
 ```bash
-cd api && mvn package              # compiles and runs the tests
-cd front && pnpm build && pnpm lint
+make check-api   # API: format check, lint (PMD), tests, Dockerfile lint (same as CI)
+make fmt-api     # API: reformat the code
+make check-front # console: format check, lint, typecheck, tests, Dockerfile lint (same as CI)
+make fmt-front   # console: reformat the code
 ```
 
 ### Build the images
@@ -96,6 +98,14 @@ Kubernetes, Quarkus and React are required by the assignment. Everything else:
 | **`nginx-unprivileged` image** | nginx runs as non-root and listens on 8080: compliant with Talos' Pod Security policy without exceptions. |
 | **Red Hat UBI OpenJDK 21 image** (API) | The image recommended by Quarkus, regularly maintained and patched, with a built-in non-root user (uid 185). |
 | **Multi-stage builds** | The final image only contains the build output: no Maven, Node or sources. Smaller images, and a single build path, reproducible on any machine with Docker. |
+| **amd64 + arm64 images** | Images run on x86 servers and on ARM machines (Apple Silicon laptops, ARM nodes). The build stages run on the builder's own architecture (`--platform=$BUILDPLATFORM`): Java bytecode and the console's static files are the same everywhere, so only the runtime base image changes and no CPU emulation is needed. |
 | **JVM image rather than native** | Native compilation (GraalVM) cuts startup time and memory but makes builds much slower. Not worth it for an API with a few replicas. |
 | **`/api` prefix end to end** | Same URL in the browser, nginx and Quarkus: nothing to rewrite, easier debugging. Quarkus' technical endpoints (`/q/…`) stay separate. |
 | **Docker Compose** (local) | Test the console and the API together with one command, without a cluster. |
+| **GitHub Actions** (CI) | Built into GitHub, where the code and the issues already live: no extra service to run. A single `ci.yaml` workflow: quality jobs first, then image builds that only start when they pass. |
+| **google-java-format, AOSP style, through Spotless** (API format) | Formatting is decided by a tool, never discussed in review. The AOSP style keeps the 4-space indentation of the Quarkus code base. Spotless plugs it into Maven: a check for CI and a one-command fix for developers. |
+| **PMD, quickstart rule set** (API lint) | Catches common bugs (empty catch blocks, unused code…) with a short, well-known rule set. Checkstyle would overlap with the formatter; Error Prone needs extra JVM flags at compile time. |
+| **Prettier** (console format) | The de facto standard formatter for TypeScript and React. oxfmt would match oxlint, but it is still pre-1.0. Configured without semicolons, the style the console already used. |
+| **Vitest + Testing Library** (console tests) | Vitest reuses the Vite configuration, so tests compile like the app. Testing Library tests what the user sees (labels, buttons) rather than component internals, so tests survive refactors. |
+| **hadolint** (Dockerfiles) | Catches Dockerfile mistakes and bad practices before an image is built. |
+| **GitHub Container Registry** (images) | Comes with the repository and the CI token, no extra account. Images are tagged with the commit SHA, so the cluster runs an exact, traceable version. |
