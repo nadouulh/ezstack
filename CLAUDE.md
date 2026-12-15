@@ -4,21 +4,21 @@ Guidance for Claude Code and contributors working in this repository.
 
 ## Overview
 
-ezstack turns a Kubernetes cluster into a self-service private cloud, in the spirit of OpenStack. Users sign in to a web console and, within their own tenant, run virtual machines and containers and allocate resources to them (CPU, memory, storage, GPU) without writing YAML or using `kubectl`.
+ezstack turns a Kubernetes cluster into a self-service private cloud, in the spirit of OpenStack. It is a REST API (Quarkus) and a web console (React) on top of Kubernetes, KubeVirt and CDI.
 
-ezstack provides the product layer Kubernetes lacks: a REST API (Quarkus) and a web console (React). Everything else is delegated to Kubernetes and its ecosystem (KubeVirt, CDI…).
+## Where to find things
 
-## Design principles
+Each topic is written in one place only. Update it there, in the same change as the code, and link to it instead of repeating it.
 
-- **Kubernetes is the source of truth.** Users, quotas, VMs, containers and volumes are Kubernetes resources, read from the apiserver on every request. The API holds no copy of that state, so it can be restarted or scaled out with no visible difference.
-- **Kubernetes enforces authorization.** User requests run under the caller's own Kubernetes identity; only admin actions use the API's. A forged request against another tenant's namespace must be rejected by the apiserver itself, not by ezstack code.
-- **Database for technical data only.** If one is used, it stores credentials (hashed), sessions and the audit log, nothing else. It is deployed by the installer and persists across pod restarts.
-- **One-command install on a bare cluster.** A cluster with a pod network and nothing else. No manual steps before or after; re-running is safe and creates no duplicates. On completion, the console is reachable and an admin account exists.
-- **Justified dependencies.** Kubernetes, Quarkus and React are fixed. Every other component is a choice, justified in an Architecture Decision Record or in the README (see [Working conventions](#working-conventions)).
-
-## Functional scope
-
-Administrators create accounts with quotas. Each user manages VMs, containers, volumes, open ports and floating IPs in their own isolated namespace; administrators can act in all of them, view the nodes and live-migrate VMs. Full list: [docs/scope.md](docs/scope.md).
+- [README.md](README.md): presentation, installation, development commands, tooling choices.
+- [docs/scope.md](docs/scope.md): the features ezstack must provide.
+- [docs/architecture.md](docs/architecture.md): the design. Read the relevant section first:
+  - any API work: [Design principles](docs/architecture.md#design-principles) and [Components](docs/architecture.md#components)
+  - authentication, permissions or admin features: [Identity and access model](docs/architecture.md#identity-and-access-model)
+  - a feature backed by Kubernetes resources: [Resource mapping](docs/architecture.md#resource-mapping)
+  - user accounts: [Account provisioning](docs/architecture.md#account-provisioning)
+  - kubeconfigs: [Kubeconfig issuance](docs/architecture.md#kubeconfig-issuance)
+  - `install.sh`: [Installer](docs/architecture.md#installer)
 
 ## Repository layout
 
@@ -34,9 +34,6 @@ docs/adr/     Architecture Decision Records, one per cluster component or signif
 compose.yaml  Run the API and console locally with Docker (console on http://localhost:8000)
 Makefile      Local k3d cluster, dev loop, image builds (`make help`)
 ```
-
-- API: REST routes are served under `/api` (`quarkus.rest.path`); `/q/health` and `/q/metrics` (not yet added) will stay outside that prefix.
-- Console: in development, Vite proxies `/api` to `localhost:8080`. In production, nginx (`front/nginx/default.conf.template`) proxies `/api/` to `${API_URL}`, with buffering disabled for SSE.
 
 ## Commands
 
@@ -57,61 +54,21 @@ cd api && mvn test -Dtest=GreetingResourceTest#testHelloEndpoint  # one test met
 
 Before finishing a change, run `make check-api` or `make check-front` for the side you touched: CI (`.github/workflows/ci.yaml`) runs the same checks.
 
-## Architecture
-
-This section, the identity model and `docs/architecture.md` describe the target design, much of which is not built yet. Check the code for what exists.
-
-```
-Browser ──> React console ──> Quarkus API (n replicas) ──> kube-apiserver <── user's kubectl
-                                      │                           │
-                               Database (optional)       Controllers: scheduler, KubeVirt, CDI…
-```
-
-- The API never shells out to `kubectl` or `virtctl`. It talks to the kube-apiserver over HTTP using `quarkus-kubernetes-client` (fabric8).
-- KubeVirt and CDI types are Java classes generated from their CRDs with fabric8's `java-generator`, not `GenericKubernetesResource`.
-- No custom CRDs: a user is a labelled namespace plus RoleBindings (see [Identity and access model](#identity-and-access-model)).
-- Real-time updates: the API watches resources with the user's identity and relays them to the console over Server-Sent Events.
-- The console and the API share a single external IP (provider to be decided in #71). The console proxies `/api` to the API, so there is no CORS.
-
-### Detailed design
-
-Read the relevant section of [docs/architecture.md](docs/architecture.md) before working on one of these areas, and update it in the same change:
-
-- [Resource mapping](docs/architecture.md#resource-mapping): which Kubernetes resources implement each feature, and what ClusterRole `edit` grants.
-- [Account provisioning](docs/architecture.md#account-provisioning): the objects created for each user, in order.
-- [Kubeconfig issuance](docs/architecture.md#kubeconfig-issuance): issuing client certificates, and why they cannot be revoked.
-- [Installer](docs/architecture.md#installer): the stages of `install.sh`.
-
-Rules that always apply:
+## Design rules
 
 - Account provisioning and `install.sh` are safe to re-run: deterministic names and server-side apply.
 - Never bind `edit` in `ezstack-images`: tenants could modify or delete the shared images.
 - Kubeconfigs hold a client certificate with `CN=<name>`, no organization and a short expiry, since Kubernetes cannot revoke it. The private key is never stored.
 - `install.sh` pins component versions and waits for each stage to be ready before the next.
 
-### Code rules
+## Code rules
 
 - Every endpoint gets its Kubernetes client from one single place, so that switching to impersonation changes only that place (#5, #52).
 - The whole API uses one JSON error format, which also translates apiserver errors (#13).
 - Java classes generated from CRDs are built by Maven and never committed (#7).
 - API tests use the Quarkus Kubernetes mock server (`@WithKubernetesTestServer`), never a real cluster (#5).
 
-## Identity and access model
-
-Kubernetes has no user object: a user is a name asserted by the credentials of a request. Each ezstack user is such a name. The API asserts it by impersonation, and the user's kubeconfig by a client certificate with `CN=<name>`. Both therefore get the same permissions, from the same RoleBindings.
-
-| Principal | Kubernetes identity | Permissions |
-|---|---|---|
-| Tenant user (e.g. alice) | User `alice` | ClusterRole `edit` in `tenant-alice`; list and clone images in `ezstack-images` |
-| ezstack administrator | An account with the admin role in ezstack. The API checks the role, then acts with its own ServiceAccount | Those of `ezstack-api` |
-| API | ServiceAccount `ezstack-api` in `ezstack-system` | Impersonate users; admin actions (namespaces, quotas, RoleBindings, NetworkPolicies, CSRs, and acting in every tenant namespace); read its own configuration in `ezstack-system`. Exact scope: #53 and #106 |
-| Tenant workloads | ServiceAccount `default` in `tenant-alice` | Clone images from `ezstack-images` (required to create VMs, see [Account provisioning](docs/architecture.md#account-provisioning)); nothing else |
-
-### Request flow
-
-Sign-in verifies the password hash and opens a session that works on every API replica (mechanism to be decided in #40). For each user request, the API calls the apiserver with `Impersonate-User: alice`. A tenant's namespace is always derived from their identity, never from client input. Only admin endpoints accept a target namespace, after checking the admin role. Apiserver 403 responses (forbidden, quota exceeded) are translated into user-facing messages.
-
-### Security considerations
+## Security considerations
 
 - **Tenant namespaces are never `privileged`.** With `edit`, a tenant in a `privileged` namespace can run privileged or host-path pods, which amounts to node takeover. virt-launcher pods are admitted under `baseline`: they run as non-root, add only `NET_BIND_SERVICE` and use no host namespaces or host paths. Under `restricted` they are rejected only for lacking a seccomp profile. If a workload ever needs more than `baseline`, treat it as a blocker, not a reason to relax the label.
 - The API's `impersonate` permission covers `users` only, never `groups` or `serviceaccounts`. RBAC cannot limit it to ezstack users, so the API must only impersonate the name held in the session, and user names are validated at creation (see [User names](docs/architecture.md#user-names)).

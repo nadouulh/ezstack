@@ -17,22 +17,10 @@ console is reachable from the school network and an admin account exists.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    browser[Browser] --> console["React console (nginx)"]
-    console -- /api --> api[Quarkus API]
-    api --> apiserver[kube-apiserver]
-    apiserver <--> controllers["Controllers: KubeVirt, CDI…"]
-```
+The React console talks to a Quarkus API, which drives Kubernetes on behalf of each user. Kubernetes stores all the state and enforces the permissions.
 
-- **Kubernetes is the source of truth**: users, quotas, VMs, containers and
-  volumes are Kubernetes resources. The API keeps no copy of them, so it can be
-  restarted or scaled out with no visible difference.
-- **Permissions are enforced by Kubernetes**: the API acts on behalf of the user
-  (impersonation), so a request targeting someone else's space is rejected by
-  the apiserver itself.
-- **Single origin**: the console serves the pages and proxies `/api` to Quarkus,
-  so the browser talks to one address only (no CORS).
+- [Functional scope](docs/scope.md): what ezstack must do
+- [Architecture](docs/architecture.md): how it does it
 
 ## Repository layout
 
