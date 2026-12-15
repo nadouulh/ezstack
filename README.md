@@ -9,7 +9,7 @@ Project for the DO4 module "Virtualization & High Availability" (2026-2027).
 
 ## Installation
 
-> 🚧 Work in progress: the install command (`deploy/install.sh`) does not exist yet.
+> 🚧 Work in progress: the install command (`deploy/install.sh`) is not complete yet.
 
 The goal: a single command on a bare cluster (pod network and nothing else),
 safe to re-run without breaking or duplicating anything. When it finishes, the
