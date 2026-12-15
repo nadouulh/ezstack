@@ -25,8 +25,8 @@ Administrators create accounts with quotas. Each user manages VMs, containers, v
 ```
 api/          Quarkus API (Java 21, Maven, no wrapper: use `mvn`)
 front/        React console (Vite, TypeScript, pnpm via `corepack pnpm`, oxlint)
-deploy/       Manifests and install.sh (not yet created)
-site/         Project landing page (not yet created)
+deploy/       Manifests and install.sh
+site/         Presentation page (planned, #90)
 docs/         Documentation
 docs/scope.md  Functional scope: tenancy, access control, workloads
 docs/architecture.md  Resource mapping, account provisioning, kubeconfig issuance, installer stages
@@ -130,9 +130,9 @@ Two clusters are in use. Before running any `kubectl` command, confirm which one
 ### Target cluster (Talos Linux)
 
 - Nodes have no SSH access; all management goes through `talosctl` and `kubectl`. Credentials live outside the repository: export `KUBECONFIG` and `TALOSCONFIG` to point at them.
-- The CNI is expected to be Cilium, not accepted yet (#49). Do not assume NetworkPolicies are enforced.
+- The CNI is Cilium, already installed. #49 tracks the enforcement test and the ADR: do not rely on NetworkPolicies there until it is closed.
 - Talos enforces the `baseline` Pod Security Standard by default. The `kubevirt` namespace is labelled `privileged` (enforce, audit, warn) because virt-handler runs privileged.
-- KubeVirt v1.10.0 is currently installed manually (`kubevirt-operator.yaml`, then `kubevirt-cr.yaml`, both with `--server-side`); this must move into `install.sh`.
+- KubeVirt is installed by `deploy/install.sh` (#109).
 
 Checks still to run on this cluster are tracked as GitHub issues, mainly #86 (cluster differences) and #49 (NetworkPolicy enforcement). Track new ones there, not in this file.
 
