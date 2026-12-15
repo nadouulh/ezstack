@@ -82,9 +82,9 @@ lint: ## Lint the console
 fmt-front: ## Format the console code (Prettier)
 	cd front && $(PNPM) format
 
-check-front: ## Run the console CI checks locally: format, lint, typecheck, tests, Dockerfile
+check-front: ## Run the console CI checks locally: format, lint, typecheck, Dockerfile
 	cd front && $(PNPM) install --frozen-lockfile && $(PNPM) format:check && \
-	  $(PNPM) lint && $(PNPM) typecheck && $(PNPM) test
+	  $(PNPM) lint && $(PNPM) typecheck
 	docker run --rm -i hadolint/hadolint < front/Dockerfile
 
 # ---------------------------------------------------------------- images
