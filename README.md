@@ -108,4 +108,3 @@ Kubernetes, Quarkus and React are required by the assignment. Everything else:
 | **Prettier** (console format) | The de facto standard formatter for TypeScript and React. oxfmt would match oxlint, but it is still pre-1.0. Configured without semicolons, the style the console already used. |
 | **hadolint** (Dockerfiles) | Catches Dockerfile mistakes and bad practices before an image is built. |
 | **GitHub Container Registry** (images) | Comes with the repository and the CI token, no extra account. Images are tagged with the commit SHA, so the cluster runs an exact, traceable version. |
-| **Cilium** (pod network on Talos) | Enforces the NetworkPolicies that isolate users from each other, which Talos' default CNI (Flannel) does not. |

@@ -33,7 +33,7 @@ Performed by the API with its own ServiceAccount, `ezstack-api`:
 2. ResourceQuota and LimitRange.
 3. NetworkPolicy denying all ingress by default. Egress stays open, so VMs and pods can reach the internet (package installs, for example) and DNS needs no exception.
 4. RoleBinding in `tenant-alice`: user `alice` → ClusterRole `edit`.
-5. RoleBinding in `ezstack-images`, with two subjects → Role `ezstack-image-consumer` (`create` on `datavolumes/source`, `get` and `list` on `datasources`). Never bind `edit` there: tenants would be able to modify or delete the shared images.
+5. RoleBinding in `ezstack-images`, with two subjects → Role `ezstack-image-consumer` (`create` on `datavolumes/source`, `get` and `list` on `datasources`).
    - User `alice`, to list the images and clone them directly.
    - ServiceAccount `default` of `tenant-alice`, to create VMs from an image. For `dataVolumeTemplates`, KubeVirt checks the clone permission of the VM's ServiceAccount (`default` unless the VM sets another), not of the user who created the VM.
 6. Credentials: the password hash (bcrypt or argon2), in a Secret in `ezstack-system` or in a database (#40).
@@ -60,7 +60,7 @@ Performed by the API with its own ServiceAccount:
 
 `ezstack-api` needs `get` on those two ConfigMaps, through a Role in `ezstack-system` restricted by `resourceNames`.
 
-Kubernetes cannot revoke a client certificate. A leaked kubeconfig works until it expires, so keep the lifetime short. The only way to cut it off earlier is to remove the user's RoleBindings, which also blocks their console access. Recreating a deleted account under the same name gives its unexpired certificates access again.
+Kubernetes cannot revoke a client certificate. A leaked kubeconfig works until it expires. The only way to cut it off earlier is to remove the user's RoleBindings, which also blocks their console access. Recreating a deleted account under the same name gives its unexpired certificates access again.
 
 ## Installer
 
