@@ -17,29 +17,24 @@ console is reachable from the school network and an admin account exists.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    browser[Browser] --> console["React console (nginx)"]
-    console -- /api --> api[Quarkus API]
-    api --> apiserver[kube-apiserver]
-    apiserver <--> controllers["Controllers: KubeVirt, CDI, MetalLB…"]
-```
+The React console talks to a Quarkus API, which drives Kubernetes on behalf of each user. Kubernetes stores all the state and enforces the permissions.
 
-- **Kubernetes is the source of truth**: users, quotas, VMs, containers and
-  volumes are Kubernetes resources. The API keeps no copy of them, so it can be
-  restarted or scaled out with no visible difference.
-- **Permissions are enforced by Kubernetes**: the API acts on behalf of the user
-  (impersonation), so a request targeting someone else's space is rejected by
-  the apiserver itself.
-- **Single origin**: the console serves the pages and proxies `/api` to Quarkus,
-  so the browser talks to one address only (no CORS).
+- [Functional scope](docs/scope.md): what ezstack must do
+- [Architecture](docs/architecture.md): how it does it
 
 ## Repository layout
 
 ```
-api/          REST API (Quarkus, Java 21)
-front/        web console (React, TypeScript, Vite)
-compose.yaml  runs both locally, for testing without a cluster
+api/                  REST API (Quarkus, Java 21, Maven without a wrapper)
+front/                web console (React, TypeScript, Vite, pnpm)
+deploy/               manifests and install.sh
+site/                 presentation page (planned, #90)
+docs/scope.md         functional scope
+docs/architecture.md  architecture and identity model
+docs/adr/             Architecture Decision Records (none yet)
+compose.yaml          runs the API and the console locally, without a cluster
+Makefile              local k3d cluster, development, checks, images (`make help`)
+CLAUDE.md             working rules, for Claude Code and contributors
 ```
 
 ## Development
@@ -58,12 +53,12 @@ Compose is for local testing only: the real deployment targets Kubernetes.
 ### Run each part with live reload
 
 ```bash
-cd api && mvn quarkus:dev             # API at http://localhost:8080/api
-cd front && pnpm install && pnpm dev  # console at http://localhost:5173
+make dev-api    # API at http://localhost:8080/api
+make dev-front  # console at http://localhost:5173
 ```
 
-In development, Vite proxies `/api` to `localhost:8080`, just like nginx does in
-production.
+The `make` targets run pnpm through corepack. To use your own pnpm instead:
+`make dev-front PNPM=pnpm`.
 
 ### Tests and checks
 
@@ -72,6 +67,13 @@ make check-api   # API: format check, lint (PMD), tests, Dockerfile lint (same a
 make fmt-api     # API: reformat the code
 make check-front # console: format check, lint, typecheck, Dockerfile lint (same as CI)
 make fmt-front   # console: reformat the code
+```
+
+```bash
+make test   # all API tests (the console has none yet)
+make lint   # lint the console
+mvn -f api test -Dtest=GreetingResourceTest                    # one test class
+mvn -f api test -Dtest=GreetingResourceTest#testHelloEndpoint  # one test method
 ```
 
 ### Build the images
