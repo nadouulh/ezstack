@@ -14,10 +14,14 @@ export KUBECONFIG := $(KUBECONFIG_FILE)
 
 PNPM := corepack pnpm
 
+# Shell tooling, run from pinned images (same commands locally and in CI)
+SHELLCHECK := docker run --rm -v $(CURDIR):/mnt -w /mnt koalaman/shellcheck:v0.12.0
+SHFMT      := docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/mnt -w /mnt mvdan/shfmt:v3.15.0 -i 2
+
 .DEFAULT_GOAL := help
 .PHONY: help cluster-up cluster-down cluster-reset kubeconfig status \
         dev-api dev-front images images-import test lint fmt-api check-api \
-        fmt-front check-front install
+        fmt-front check-front install fmt-install check-install
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -55,6 +59,13 @@ cluster-reset: cluster-down cluster-up ## Recreate a fresh bare cluster
 
 install: ## Install ezstack on the dev cluster (safe to re-run)
 	./deploy/install.sh
+
+fmt-install: ## Format the install scripts (shfmt, 2-space indent)
+	$(SHFMT) -w deploy
+
+check-install: ## Run the install CI checks locally: ShellCheck, shfmt
+	$(SHELLCHECK) $(wildcard deploy/*.sh)
+	$(SHFMT) -d deploy
 
 status: ## Show nodes and pods of the dev cluster
 	@kubectl get nodes -o wide

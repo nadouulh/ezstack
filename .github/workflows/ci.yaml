@@ -59,6 +59,15 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+  install:
+    name: Install script - lint, format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Same command as locally: ShellCheck and shfmt from pinned Docker images
+      - name: ShellCheck and shfmt (fix format locally with `make fmt-install`)
+        run: make check-install
+
   dockerfiles:
     name: Dockerfile lint - ${{ matrix.module }}
     runs-on: ubuntu-latest
