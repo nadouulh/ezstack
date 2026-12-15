@@ -17,7 +17,7 @@ PNPM := corepack pnpm
 .DEFAULT_GOAL := help
 .PHONY: help cluster-up cluster-down cluster-reset kubeconfig status \
         dev-api dev-front images images-import test lint fmt-api check-api \
-        fmt-front check-front
+        fmt-front check-front install
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -52,6 +52,9 @@ cluster-down: ## Delete the k3d dev cluster
 	@rm -f $(KUBECONFIG_FILE)
 
 cluster-reset: cluster-down cluster-up ## Recreate a fresh bare cluster
+
+install: ## Install ezstack on the dev cluster (safe to re-run)
+	./deploy/install.sh
 
 status: ## Show nodes and pods of the dev cluster
 	@kubectl get nodes -o wide
