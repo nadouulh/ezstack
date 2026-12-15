@@ -10,7 +10,7 @@ ezstack turns a Kubernetes cluster into a self-service private cloud, in the spi
 
 Each topic is written in one place only. Update it there, in the same change as the code, and link to it instead of repeating it.
 
-- [README.md](README.md): presentation, installation, development commands, tooling choices.
+- [README.md](README.md): presentation, installation, repository layout, development commands (including how to run a single test), tooling choices.
 - [docs/scope.md](docs/scope.md): the features ezstack must provide.
 - [docs/architecture.md](docs/architecture.md): the design. Read the relevant section first:
   - any API work: [Design principles](docs/architecture.md#design-principles) and [Components](docs/architecture.md#components)
@@ -20,39 +20,9 @@ Each topic is written in one place only. Update it there, in the same change as 
   - kubeconfigs: [Kubeconfig issuance](docs/architecture.md#kubeconfig-issuance)
   - `install.sh`: [Installer](docs/architecture.md#installer)
 
-## Repository layout
+## Before finishing a change
 
-```
-api/          Quarkus API (Java 21, Maven, no wrapper: use `mvn`)
-front/        React console (Vite, TypeScript, pnpm via `corepack pnpm`, oxlint)
-deploy/       Manifests and install.sh
-site/         Presentation page (planned, #90)
-docs/         Documentation
-docs/scope.md  Functional scope: tenancy, access control, workloads
-docs/architecture.md  Resource mapping, account provisioning, kubeconfig issuance, installer stages
-docs/adr/     Architecture Decision Records, one per cluster component or significant design choice (none yet)
-compose.yaml  Run the API and console locally with Docker (console on http://localhost:8000)
-Makefile      Local k3d cluster, dev loop, image builds (`make help`)
-```
-
-## Commands
-
-```bash
-make dev-api      # API with live reload on http://localhost:8080
-make dev-front    # Console with live reload on http://localhost:5173
-make test         # All API tests (the console has none yet)
-make lint         # Lint the console
-
-make fmt-api      # Format the API code (Spotless)
-make fmt-front    # Format the console code (Prettier)
-make check-api    # API CI checks: format, PMD, tests, Dockerfile lint (needs Docker)
-make check-front  # Console CI checks: format, lint, typecheck, Dockerfile lint (needs Docker)
-
-cd api && mvn test -Dtest=GreetingResourceTest                    # one test class
-cd api && mvn test -Dtest=GreetingResourceTest#testHelloEndpoint  # one test method
-```
-
-Before finishing a change, run `make check-api` or `make check-front` for the side you touched: CI (`.github/workflows/ci.yaml`) runs the same checks.
+Run `make check-api` or `make check-front` for the side you touched: CI (`.github/workflows/ci.yaml`) runs the same checks.
 
 ## Design rules
 
