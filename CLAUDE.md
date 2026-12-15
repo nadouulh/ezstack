@@ -14,7 +14,7 @@ ezstack provides the product layer Kubernetes lacks: a REST API (Quarkus) and a 
 - **Kubernetes enforces authorization.** Requests run under the caller's own Kubernetes identity. A forged request against another tenant's namespace must be rejected by the apiserver itself, not by ezstack code.
 - **Database for technical data only.** If one is used, it stores credentials (hashed), sessions and the audit log, nothing else. It is deployed by the installer and persists across pod restarts.
 - **One-command install on a bare cluster.** A cluster with a pod network and nothing else. No manual steps before or after; re-running is safe and creates no duplicates. On completion, the console is reachable and an admin account exists.
-- **Justified dependencies.** Kubernetes, Quarkus and React are fixed. Every other component is a choice, recorded in an Architecture Decision Record under `docs/adr/` with the alternatives considered (see [Working conventions](#working-conventions)).
+- **Justified dependencies.** Kubernetes, Quarkus and React are fixed. Every other component is a choice, justified in an Architecture Decision Record or in the README (see [Working conventions](#working-conventions)).
 
 ## Functional scope
 
@@ -47,15 +47,37 @@ front/        React console (Vite, TypeScript, pnpm via `corepack pnpm`, oxlint)
 deploy/       Manifests and install.sh (not yet created)
 site/         Project landing page (not yet created)
 docs/         Documentation
-docs/adr/     Architecture Decision Records, one per dependency or design choice
+docs/architecture.md  Resource mapping, account provisioning, kubeconfig issuance, installer stages
+docs/adr/     Architecture Decision Records, one per cluster component or significant design choice
 compose.yaml  Run the API and console locally with Docker (console on http://localhost:8000)
 Makefile      Local k3d cluster, dev loop, image builds (`make help`)
 ```
 
-- API: REST routes are served under `/api` (`quarkus.rest.path`); `/q/health` and `/q/metrics` stay outside that prefix.
+- API: REST routes are served under `/api` (`quarkus.rest.path`); `/q/health` and `/q/metrics` (not yet added) will stay outside that prefix.
 - Console: in development, Vite proxies `/api` to `localhost:8080`. In production, nginx (`front/nginx/default.conf.template`) proxies `/api/` to `${API_URL}`, with buffering disabled for SSE.
 
+## Commands
+
+```bash
+make dev-api      # API with live reload on http://localhost:8080
+make dev-front    # Console with live reload on http://localhost:5173
+make test         # All API tests (the console has none yet)
+make lint         # Lint the console
+
+make fmt-api      # Format the API code (Spotless)
+make fmt-front    # Format the console code (Prettier)
+make check-api    # API CI checks: format, PMD, tests, Dockerfile lint (needs Docker)
+make check-front  # Console CI checks: format, lint, typecheck, Dockerfile lint (needs Docker)
+
+cd api && mvn test -Dtest=GreetingResourceTest                    # one test class
+cd api && mvn test -Dtest=GreetingResourceTest#testHelloEndpoint  # one test method
+```
+
+Before finishing a change, run `make check-api` or `make check-front` for the side you touched: CI (`.github/workflows/ci.yaml`) runs the same checks.
+
 ## Architecture
+
+This section, the identity model and `docs/architecture.md` describe the target design, much of which is not built yet. Check the code for what exists.
 
 ```
 Browser ──> React console ──> Quarkus API (n replicas) ──> kube-apiserver <── user's kubectl
@@ -69,27 +91,21 @@ Browser ──> React console ──> Quarkus API (n replicas) ──> kube-apis
 - Real-time updates: the API consumes Kubernetes watches and relays them to the console over Server-Sent Events.
 - The console and the API share a single external IP (MetalLB). The console proxies `/api` to the API, so there is no CORS.
 
-### Resource mapping
+### Detailed design
 
-| Feature | Kubernetes resources |
-|---|---|
-| User | Namespace `tenant-<name>` labelled `ezstack.io/user=<name>` and `pod-security.kubernetes.io/enforce=baseline`; ServiceAccount `<name>`; ResourceQuota; LimitRange; RoleBinding of the ServiceAccount to ClusterRole `edit`; default-deny NetworkPolicy with a DNS exception |
-| Flavor | `VirtualMachineClusterInstancetype`, managed by administrators |
-| OS image | CDI `DataSource` in namespace `ezstack-images`, cloned into the tenant namespace through `dataVolumeTemplates` |
-| SSH key | cloud-init user data |
-| Start / stop / restart | `PUT /apis/subresources.kubevirt.io/v1/namespaces/{ns}/virtualmachines/{name}/{start,stop,restart}`, or patch `spec.runStrategy` (`Always` / `Halted`) |
-| Live migration | `VirtualMachineInstanceMigration` |
-| Volume | PersistentVolumeClaim or DataVolume |
-| Security group | NetworkPolicy |
-| Floating IP | Service of type `LoadBalancer` (address assigned by MetalLB) |
-| Quota | ResourceQuota on `requests.cpu`, `requests.memory`, `requests.storage`, the GPU resource, `pods`, `count/virtualmachines.kubevirt.io`, `persistentvolumeclaims`, `services.loadbalancers` and `services.nodeports`. Quotas account for the whole virt-launcher pod, including hypervisor overhead. A LimitRange supplies default requests, without which pods that omit them are rejected by the quota. |
+Read the relevant section of [docs/architecture.md](docs/architecture.md) before working on one of these areas, and update it in the same change:
 
-What ClusterRole `edit` grants once KubeVirt and CDI aggregate into it (checked against KubeVirt v1.10.0 and CDI v1.67.0):
+- [Resource mapping](docs/architecture.md#resource-mapping): which Kubernetes resources implement each feature, and what ClusterRole `edit` grants.
+- [Account provisioning](docs/architecture.md#account-provisioning): the objects created for each user, in order.
+- [Kubeconfig issuance](docs/architecture.md#kubeconfig-issuance): creating, listing and revoking kubeconfigs.
+- [Installer](docs/architecture.md#installer): the stages of `install.sh`.
 
-- **Granted:** full management of pods, deployments, services, PVCs and NetworkPolicies; VirtualMachines and their lifecycle subresources (start, stop, restart, console, VNC, port-forward, volume hot-plug); DataVolumes, plus `create` on `datavolumes/source` (cloning); creating ServiceAccount tokens and impersonating ServiceAccounts within the namespace.
-- **Read-only:** ResourceQuotas, LimitRanges and VirtualMachineInstanceMigrations. Tenants cannot change their limits, and live migration stays an administrator action.
-- **Not granted:** Roles and RoleBindings, so tenants cannot change their own permissions.
-- `edit` also lists cluster-scoped resources (e.g. `virtualmachineclusterinstancetypes`). They have no effect here because a RoleBinding only grants namespaced resources within its namespace.
+Rules that always apply:
+
+- Account provisioning and `install.sh` are safe to re-run: deterministic names and server-side apply.
+- Never bind `edit` in `ezstack-images`: tenants could modify or delete the shared images.
+- Kubeconfig tokens come from the TokenRequest API, with an expiry and bound to a Secret.
+- `install.sh` pins component versions and waits for each stage to be ready before the next.
 
 ## Identity and access model
 
@@ -98,35 +114,13 @@ Kubernetes has no user object: a user is a name asserted by a certificate or a t
 | Principal | Kubernetes identity | Permissions |
 |---|---|---|
 | Tenant user (e.g. alice) | ServiceAccount `alice` in `tenant-alice` | ClusterRole `edit` bound in `tenant-alice`; clone access to `ezstack-images` |
-| ezstack administrator | ServiceAccount `ezstack-admin` in `ezstack-system` | Cluster-wide binding (see [Open questions](#open-questions)) |
-| API | ServiceAccount `ezstack-api` in `ezstack-system` | Impersonate `ezstack-admin` (Role in `ezstack-system`, `impersonate` on `serviceaccounts` restricted by `resourceNames`, created by the installer) and each tenant's ServiceAccount (RoleBinding per tenant namespace, see step 6 below); read Secrets in `ezstack-system`; nothing else |
+| ezstack administrator | ServiceAccount `ezstack-admin` in `ezstack-system` | Cluster-wide binding (scope to be decided in #106) |
+| API | ServiceAccount `ezstack-api` in `ezstack-system` | Impersonate `ezstack-admin` (Role in `ezstack-system`, `impersonate` on `serviceaccounts` restricted by `resourceNames`, created by the installer) and each tenant's ServiceAccount (RoleBinding per tenant namespace, see step 6 of [Account provisioning](docs/architecture.md#account-provisioning)); read Secrets in `ezstack-system`; nothing else |
 | Tenant workloads | ServiceAccount `default` in `tenant-alice` | None |
-
-### Account provisioning
-
-Performed by the API while impersonating `ezstack-admin`:
-
-1. Namespace `tenant-alice`, labelled `ezstack.io/user=alice` and `pod-security.kubernetes.io/enforce=baseline` (set explicitly rather than relying on the cluster default).
-2. ServiceAccount `alice` with `automountServiceAccountToken: false`.
-3. ResourceQuota and LimitRange.
-4. Default-deny NetworkPolicy (ingress), plus a rule allowing DNS.
-5. RoleBinding: ServiceAccount `alice` → ClusterRole `edit`.
-6. RoleBinding: ServiceAccount `ezstack-api` → ClusterRole `ezstack-impersonator` (`impersonate` on `serviceaccounts`). Scoped to this namespace, it lets the API act as `alice` but not as any system ServiceAccount.
-7. RoleBinding in `ezstack-images`: ServiceAccount `alice` → Role `ezstack-image-consumer` (`create` on `datavolumes/source`, `get` on `datasources`). Never bind `edit` there: tenants would be able to modify or delete the shared images.
-8. Secret `ezstack-system/cred-alice` holding the bcrypt password hash (or a database row, if a database is used).
-
-Names are deterministic and every write is a server-side apply, so re-running provisioning completes a partially created account. Deleting an account removes the namespace (invalidating all of the ServiceAccount's tokens), the RoleBinding in `ezstack-images` and the credentials Secret.
 
 ### Request flow
 
 Sign-in verifies the password hash and returns a JWT signed by the API (signing key stored in a Secret) with `sub=alice`. Each subsequent request verifies the JWT and calls the apiserver with `Impersonate-User: system:serviceaccount:tenant-alice:alice`. A tenant's namespace is always derived from their identity, never from client input. Apiserver 403 responses (forbidden, quota exceeded) are translated into user-facing messages.
-
-### Kubeconfig issuance
-
-1. Impersonating `alice`, create a Secret `kubeconfig-<id>` in `tenant-alice`, then call `POST /api/v1/namespaces/tenant-alice/serviceaccounts/alice/token` with `expirationSeconds` and a `boundObjectRef` to that Secret.
-2. Read `status.expirationTimestamp`: the apiserver may grant a different lifetime than requested.
-3. Assemble the kubeconfig: external apiserver URL (recorded by `install.sh` in a ConfigMap), cluster CA from the `kube-root-ca.crt` ConfigMap, the token, and `tenant-alice` as the default namespace.
-4. Revoking a kubeconfig deletes its Secret; listing issued kubeconfigs lists those Secrets.
 
 ### Security considerations
 
@@ -137,21 +131,6 @@ Sign-in verifies the password hash and returns a JWT signed by the API (signing 
 - Never create legacy token Secrets (`kubernetes.io/service-account-token`): they do not expire.
 - The API can act as the administrator, so compromising it compromises the cluster. Its RBAC restrictions primarily guard against bugs that would make it act under the wrong identity.
 
-## Installer
-
-`install.sh` installs components in dependency order:
-
-1. NetworkPolicy enforcement
-2. MetalLB and its address pool
-3. Storage
-4. KubeVirt
-5. CDI
-6. Flavors and OS images
-7. Database (if used)
-8. API, console and the initial admin account
-
-Every stage uses `kubectl apply --server-side` and waits for readiness (`kubectl wait`) before the next one, since CRDs must exist before the objects that use them. Component versions are pinned in the script. The admin account is created only if it does not already exist.
-
 ## Development environment
 
 Two clusters are in use. Before running any `kubectl` command, confirm which one it targets (`kubectl config current-context`, `kubectl get nodes`).
@@ -159,16 +138,11 @@ Two clusters are in use. Before running any `kubectl` command, confirm which one
 ### Target cluster (Talos Linux)
 
 - Nodes have no SSH access; all management goes through `talosctl` and `kubectl`. Credentials live outside the repository: export `KUBECONFIG` and `TALOSCONFIG` to point at them.
+- The CNI will be Cilium, which enforces NetworkPolicies ([ADR-0001](docs/adr/0001-cilium-for-pod-networking.md)). Do not assume enforcement works until #49 confirms it.
 - Talos enforces the `baseline` Pod Security Standard by default. The `kubevirt` namespace is labelled `privileged` (enforce, audit, warn) because virt-handler runs privileged.
 - KubeVirt v1.10.0 is currently installed manually (`kubevirt-operator.yaml`, then `kubevirt-cr.yaml`, both with `--server-side`); this must move into `install.sh`.
 
-Pending verification:
-
-- KubeVirt readiness: `kubectl -n kubevirt wait kv kubevirt --for condition=Available --timeout=10m`.
-- Hardware virtualization: `kubectl describe nodes | grep -E '^Name:|devices.kubevirt.io/kvm'`. If the resource is missing or zero, enable `spec.configuration.developerConfiguration.useEmulation: true` in the KubeVirt CR as a stopgap (functional but slow).
-- NetworkPolicy enforcement: Talos ships Flannel by default, which does not enforce NetworkPolicies. Check with `kubectl get pods -n kube-system` and `talosctl version`.
-- Available storage classes: `kubectl get sc`.
-- Pod Security: virt-launcher passes `baseline` on k3d (same KubeVirt version); confirm on Talos with a CirrOS VM (containerDisk `quay.io/kubevirt/cirros-container-disk-demo`) in a fresh namespace labelled `pod-security.kubernetes.io/enforce=baseline`. A rejection shows as a PodSecurity error in `kubectl describe vmi`.
+Checks still to run on this cluster are tracked as GitHub issues, mainly #86 (cluster differences) and #49 (NetworkPolicy enforcement). Track new ones there, not in this file.
 
 ### Local cluster (k3d)
 
@@ -177,23 +151,17 @@ Pending verification:
 - The local cluster differs from Talos: k3s enforces NetworkPolicies, does not enforce `baseline` Pod Security, and exposes the host's `/dev/kvm`. Isolation and Pod Security behaviour validated locally must be re-validated on Talos.
 - Known issues: KubeVirt 1.10 requires a recent k3s (k3d's default is too old), and virt-handler fails with "too many open files" unless the host's `fs.inotify.max_user_instances` is raised to 1024.
 
-## Open questions
-
-These need an explicit decision from the maintainer; do not settle them unilaterally. Once decided, each one is recorded as an ADR.
-
-- **Administrator privileges:** bind `ezstack-admin` to `cluster-admin` (simpler) or to a dedicated ClusterRole (least privilege).
-- **Storage:** live migration requires ReadWriteMany volumes. Candidates: NFS CSI (requires the `nolock` mount option on Talos, which lacks `rpc.statd`), Longhorn (requires Talos system extensions), local-path (no RWX). CDI additionally needs local-path for scratch space.
-- **NetworkPolicy enforcement:** keep Flannel and add `kube-network-policies` (plain `kubectl apply`), or switch to Cilium (requires Talos machine configuration).
-- **Pod Security level for tenants:** `baseline` (works today) or `restricted`, which needs KubeVirt to give virt-launcher a seccomp profile (`spec.configuration.seccompConfiguration` in the KubeVirt CR) and tenants' own pods to comply.
-- **Database:** PostgreSQL, or none (password hashes in Secrets, stateless JWT sessions).
-- **Bare-cluster scope:** whether node-level Talos configuration (system extensions, CNI, nested virtualization) may be assumed, or must be handled by `install.sh`.
-
 ## Working conventions
 
 - Explain the reasoning behind a change, not just the change; every design choice must be defensible. When introducing a new tool or concept, describe it in two or three sentences.
-- Ask before any command that mutates cluster state (`apply`, `create`, `delete`, `patch`, `label`, `talosctl apply-config`, `upgrade`…). Read-only commands (`get`, `describe`, `logs`, `auth can-i`) need no confirmation.
-- Anything installed on a cluster must be captured in `deploy/` and applied through `install.sh`. No manual, non-reproducible installs.
+- Commands that mutate cluster state (`apply`, `create`, `delete`, `patch`, `label`, `talosctl apply-config`, `upgrade`…):
+  - **Local k3d cluster:** no confirmation needed once `kubectl config current-context` returns `k3d-ezstack`. Check it in the same shell command as the change, since `KUBECONFIG` may not persist between commands. This includes `make cluster-reset`.
+  - **Talos, or any other context:** always ask first.
+  - Read-only commands (`get`, `describe`, `logs`, `auth can-i`) never need confirmation.
+- Anything ezstack needs on a cluster must be captured in `deploy/` and applied through `install.sh`. No manual, non-reproducible installs. Throwaway experiments on the local k3d cluster are exempt, but nothing may depend on them.
 - Verify permissions with `kubectl auth can-i <verb> <resource> -n <namespace> --as=<identity>`.
-- Record every dependency and significant design choice as an ADR in `docs/adr/`, named `NNNN-short-title.md` (e.g. `0001-kubevirt-for-virtual-machines.md`), numbered sequentially. Sections: **Status** (Proposed, Accepted, Superseded by ADR-NNNN), **Context**, **Decision**, **Alternatives considered** (with the reason each was rejected), **Consequences**. The README links to the ADRs rather than repeating the rationale. Do not rewrite an accepted ADR to change the decision: add a new ADR that supersedes it.
+- Open design questions are GitHub issues titled "Decide…" (`gh issue list --search "Decide in:title"`). Check them before making a design choice, and do not settle one unilaterally: it needs the maintainer's explicit decision, then an ADR.
+- Justify development tooling (formatters, linters, CI, build tools) with a row in the README's "Technical choices" table; no ADR needed.
+- Record every component installed on the cluster and every significant design choice as an ADR in `docs/adr/`, named `NNNN-short-title.md` (e.g. `0001-kubevirt-for-virtual-machines.md`), numbered sequentially. Sections: **Status** (Proposed, Accepted, Superseded by ADR-NNNN), **Context**, **Decision**, **Alternatives considered** (with the reason each was rejected), **Consequences**. The README gives each one a one-line reason and links to the ADR for the rest. Do not rewrite an accepted ADR to change the decision: add a new ADR that supersedes it.
 - Write the README and documentation in English.
 - Commit only when asked. Never push, or open remote issues or pull requests, without an explicit request.
