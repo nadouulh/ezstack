@@ -72,6 +72,8 @@ make check-api   # API: format check, lint (PMD), tests, Dockerfile lint (same a
 make fmt-api     # API: reformat the code
 make check-front # console: format check, lint, typecheck, Dockerfile lint (same as CI)
 make fmt-front   # console: reformat the code
+make check-install # install scripts: ShellCheck, shfmt (same as CI)
+make fmt-install   # install scripts: reformat
 ```
 
 ### Build the images
@@ -106,5 +108,6 @@ Kubernetes, Quarkus and React are required by the assignment. Everything else:
 | **google-java-format, AOSP style, through Spotless** (API format) | Formatting is decided by a tool, never discussed in review. The AOSP style keeps the 4-space indentation of the Quarkus code base. Spotless plugs it into Maven: a check for CI and a one-command fix for developers. |
 | **PMD, quickstart rule set** (API lint) | Catches common bugs (empty catch blocks, unused code…) with a short, well-known rule set. Checkstyle would overlap with the formatter; Error Prone needs extra JVM flags at compile time. |
 | **Prettier** (console format) | The de facto standard formatter for TypeScript and React. oxfmt would match oxlint, but it is still pre-1.0. Configured without semicolons, the style the console already used. |
+| **ShellCheck + shfmt** (install scripts) | `install.sh` is a deliverable: ShellCheck catches shell bugs (unquoted variables, wrong tests…), shfmt fixes the layout. Both run from pinned Docker images through `make check-install`, so CI and developers run exactly the same command. |
 | **hadolint** (Dockerfiles) | Catches Dockerfile mistakes and bad practices before an image is built. |
 | **GitHub Container Registry** (images) | Comes with the repository and the CI token, no extra account. Images are tagged with the commit SHA, so the cluster runs an exact, traceable version. |
