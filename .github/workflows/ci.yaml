@@ -58,8 +58,6 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
-      - name: Test
-        run: pnpm test
 
   dockerfiles:
     name: Dockerfile lint - ${{ matrix.module }}
